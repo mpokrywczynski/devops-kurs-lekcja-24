@@ -8,53 +8,51 @@ from pathlib import Path
 
 
 # zapis atomowy: zapisz obok, wymuś zapis na dysk, podmień nazwę
-def zapisz_atomowo(docelowy: Path, tresc: str) -> None:
+def write_atomic(target: Path, content: str) -> None:
     with tempfile.NamedTemporaryFile(
-        "w", dir=docelowy.parent, delete=False, encoding="utf-8"
-    ) as tymczasowy:
-        tymczasowy.write(tresc)
-        tymczasowy.flush()
-        os.fsync(tymczasowy.fileno())
-    Path(tymczasowy.name).replace(docelowy)
+        "w", dir=target.parent, delete=False, encoding="utf-8"
+    ) as tmp:
+        tmp.write(content)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+    Path(tmp.name).replace(target)
 
 
 def main() -> int:
     if len(sys.argv) != 2:
         print("Użycie: python3 analiza_dysku.py KATALOG", file=sys.stderr)
         return 2
-    katalog = Path(sys.argv[1])
+    directory = Path(sys.argv[1])
 
-    pliki = []
-    rozszerzenia = {}
-    pominiete = []
+    files = []
+    extensions = {}
+    skipped = []
 
-    def zapamietaj_blad(blad: OSError) -> None:
-        pominiete.append(blad.filename)
+    def remember_error(error: OSError) -> None:
+        skipped.append(error.filename)
 
-    for sciezka, _podkatalogi, nazwy in os.walk(katalog, onerror=zapamietaj_blad):
-        for nazwa in nazwy:
-            plik = Path(sciezka) / nazwa
+    for path, _subdirs, names in os.walk(directory, onerror=remember_error):
+        for name in names:
+            file = Path(path) / name
             try:
-                rozmiar = plik.stat().st_size
+                size = file.stat().st_size
             except OSError:
-                pominiete.append(str(plik))
+                skipped.append(str(file))
                 continue
-            pliki.append({"sciezka": str(plik), "rozmiar": rozmiar})
-            rozszerzenie = plik.suffix or "(brak)"
-            rozszerzenia[rozszerzenie] = rozszerzenia.get(rozszerzenie, 0) + 1
+            files.append({"path": str(file), "size": size})
+            extension = file.suffix or "(none)"
+            extensions[extension] = extensions.get(extension, 0) + 1
 
-    raport = {
-        "katalog": str(katalog),
-        "laczny_rozmiar": sum(p["rozmiar"] for p in pliki),
-        "liczba_plikow": len(pliki),
-        "najwieksze": sorted(pliki, key=lambda p: p["rozmiar"], reverse=True)[:10],
-        "rozszerzenia": rozszerzenia,
-        "pominiete": pominiete,
+    report = {
+        "directory": str(directory),
+        "total_size": sum(f["size"] for f in files),
+        "file_count": len(files),
+        "largest": sorted(files, key=lambda f: f["size"], reverse=True)[:10],
+        "extensions": extensions,
+        "skipped": skipped,
     }
-    zapisz_atomowo(
-        Path("raport.json"), json.dumps(raport, ensure_ascii=False, indent=2)
-    )
-    print(f"Zapisano raport.json, pominięto: {len(pominiete)}")
+    write_atomic(Path("report.json"), json.dumps(report, ensure_ascii=False, indent=2))
+    print(f"Zapisano report.json, pominięto: {len(skipped)}")
     return 0
 
 
